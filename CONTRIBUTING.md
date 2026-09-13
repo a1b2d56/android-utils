@@ -7,7 +7,7 @@ Contributions, bug reports, and suggestions are welcome! Whether you are porting
 1. **Fork** the repository on GitHub.
 2. **Clone** your fork locally:
    ```bash
-   git clone https://github.com/your-username/android-image-repack.git
+   git clone https://github.com/a1b2d56/android-utils.git
    cd android-image-repack
    ```
 3. Create a feature branch:

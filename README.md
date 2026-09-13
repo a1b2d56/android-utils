@@ -1,6 +1,6 @@
 ﻿# Android Partition Repack Toolkit
 
-[![CI & Tests](https://github.com/your-username/android-image-repack/actions/workflows/ci.yml/badge.svg)](https://github.com/your-username/android-image-repack/actions/workflows/ci.yml)
+[![CI & Tests](https://github.com/a1b2d56/android-utils/actions/workflows/ci.yml/badge.svg)](https://github.com/a1b2d56/android-utils/actions/workflows/ci.yml)
 [![Python Version](https://img.shields.io/badge/python-3.8+-blue.svg)](https://www.python.org/)
 [![License](https://img.shields.io/badge/License-Apache_2.0-green.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-lightgrey.svg)]()
