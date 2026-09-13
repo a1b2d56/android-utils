@@ -1,0 +1,41 @@
+﻿name: Release Build
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build-release:
+    name: Package Release Asset
+    runs-on: windows-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Package Toolkit Archive
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $archiveName = "Android-Repack-Toolkit-$tag.zip"
+
+          # Stage files for release archive
+          New-Item -ItemType Directory -Path "dist_stage"
+          Copy-Item -Path "BuildImage.py", "UnpackImage.py", "repack.py", "unpack_erofs.py", "fix_context.py", "README.md", "LICENSE", "requirements.txt" -Destination "dist_stage\"
+          Copy-Item -Path "bin" -Destination "dist_stage\bin" -Recurse
+          New-Item -ItemType Directory -Path "dist_stage\config"
+          New-Item -ItemType File -Path "dist_stage\config\.gitkeep"
+
+          Compress-Archive -Path "dist_stage\*" -DestinationPath $archiveName
+          Write-Output "RELEASE_ARCHIVE=$archiveName" >> $env:GITHUB_ENV
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ env.RELEASE_ARCHIVE }}
+          draft: false
+          prerelease: false
+          generate_release_notes: true

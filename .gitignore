@@ -1,0 +1,61 @@
+﻿# Byte-compiled / optimized / DLL cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Raw partition dumps & large disk images
+*.img
+*.raw
+*.bin
+*.dat
+*.dat.br
+*.transfer.list
+
+# Output directories from packing
+pack_output_*/
+
+# Extracted partitions (common Android partition names & scratch folders)
+system/
+system_*/
+vendor/
+vendor_*/
+product/
+product_*/
+my_product/
+my_product_*/
+odm/
+odm_*/
+cust/
+cust_*/
+mi_ext/
+mi_ext_*/
+oem/
+oem_*/
+good/
+good_*/
+extracted_*/
+
+# Working config files (keep directory structure via .gitkeep)
+config/*
+!config/.gitkeep
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# IDE / Editor configs
+.idea/
+.vscode/
+*.sublime-project
+*.sublime-workspace
+*.swp
+*.bak
+*.tmp
+*.log
+
+# OS generated files
+Thumbs.db
+Desktop.ini
+.DS_Store

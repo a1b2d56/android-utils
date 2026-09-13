@@ -1,0 +1,9 @@
+﻿# Android Image Repack Toolkit Dependencies
+#
+# Core tools rely exclusively on Python standard library (3.8+)
+# No mandatory pip packages required.
+#
+# Optional development dependencies:
+# flake8>=6.0.0
+# black>=23.0.0
+# pytest>=7.0.0
