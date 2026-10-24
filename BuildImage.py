@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 """
 BuildImage.py - Android Partition Image Builder & Signer
 Rebuilds Android partition folders into EXT4 or EROFS images, with optional AVB hashtree signing.
@@ -136,15 +136,108 @@ def add_avb_footer(img_path: Path, config_dir: Path, name: str, key_bits: int = 
     return True
 
 
-def sanitize_build_configs(config_dir: Path, name: str) -> tuple:
-    """Verify and sanitize fs_config and file_contexts prior to image generation."""
+def sanitize_build_configs(config_dir: Path, name: str, folder_path: Path = None) -> tuple:
+    """Verify, synchronize with disk state, and sanitize fs_config and file_contexts prior to image generation."""
     fs_config = config_dir / f"{name}_fs_config"
     file_contexts = config_dir / f"{name}_file_contexts"
 
     if not fs_config.exists():
         return False, f"Missing config file: {fs_config}"
 
-    # 1. Guarantee root '/' entry in fs_config
+    if folder_path is None:
+        candidate = TOOL_DIR / name
+        if candidate.exists() and candidate.is_dir():
+            folder_path = candidate
+
+    # 1. Sync fs_config with disk if folder_path exists
+    if folder_path and folder_path.exists() and folder_path.is_dir():
+        try:
+            fs_lines = fs_config.read_text(encoding="utf-8", errors="ignore").splitlines()
+            existing_entries = {}
+            header_lines = []
+
+            for line in fs_lines:
+                line_str = line.strip()
+                if not line_str:
+                    continue
+                parts = line_str.split()
+                if not parts:
+                    continue
+                key = parts[0]
+                if key in ["/", name, f"{name}/", f"/{name}", f"/{name}/"]:
+                    if line_str not in header_lines:
+                        header_lines.append(line_str)
+                else:
+                    existing_entries[key] = line_str
+
+            disk_items = {}
+            for p in folder_path.rglob("*"):
+                rel = p.relative_to(folder_path).as_posix()
+                disk_items[rel] = p
+
+            def get_default_perm(rel_path: str, is_dir: bool, disk_p: Path) -> str:
+                if is_dir:
+                    return "0 0 0755"
+                parent_rel = disk_p.parent.relative_to(folder_path).as_posix()
+                if parent_rel != ".":
+                    parent_key = f"{name}/{parent_rel}"
+                    for k, v in existing_entries.items():
+                        if k.startswith(parent_key + "/"):
+                            parts = v.split()
+                            if len(parts) >= 4:
+                                return f"{parts[1]} {parts[2]} {parts[3]}"
+                if "/bin/" in f"/{rel_path}/" or rel_path.startswith("bin/") or rel_path.endswith(".sh"):
+                    return "0 2000 0755"
+                return "0 0 0644"
+
+            updated_entries = {}
+            pruned_count = 0
+            new_count = 0
+
+            for key, line_str in existing_entries.items():
+                rel = key
+                if rel.startswith(f"{name}/"):
+                    rel = rel[len(name) + 1:]
+                elif rel.startswith(f"/{name}/"):
+                    rel = rel[len(name) + 2:]
+                elif rel.startswith("/"):
+                    rel = rel[1:]
+
+                colon_rel = rel.replace(":", "\uf03a")
+                if rel in disk_items or colon_rel in disk_items:
+                    updated_entries[key] = line_str
+                else:
+                    pruned_count += 1
+
+            for rel, disk_p in disk_items.items():
+                key = f"{name}/{rel}"
+                colon_key = key.replace("\uf03a", ":")
+                if key not in updated_entries and colon_key not in updated_entries:
+                    is_dir = disk_p.is_dir()
+                    perm = get_default_perm(rel, is_dir, disk_p)
+                    updated_entries[key] = f"{key} {perm}"
+                    if "\uf03a" in key:
+                        alt_key = key.replace("\uf03a", ":")
+                        updated_entries[alt_key] = f"{alt_key} {perm}"
+                    new_count += 1
+                elif "\uf03a" in key and key not in updated_entries:
+                    perm_str = updated_entries[colon_key].split(maxsplit=1)[1]
+                    updated_entries[key] = f"{key} {perm_str}"
+
+            final_lines = []
+            if not any(h.startswith("/ ") for h in header_lines):
+                final_lines.append("/ 0 0 0755")
+            final_lines.extend(header_lines)
+            for k in sorted(updated_entries.keys()):
+                final_lines.append(updated_entries[k])
+
+            fs_config.write_text("\n".join(final_lines) + "\n", encoding="utf-8")
+            if new_count > 0 or pruned_count > 0:
+                print(f"  [+] Auto-synced fs_config with disk: added {new_count} item(s), pruned {pruned_count} deleted item(s)")
+        except Exception as e:
+            print(f"  [!] Warning: fs_config sync failed: {e}")
+
+    # 2. Guarantee root '/' entry in fs_config
     try:
         fs_text = fs_config.read_text(encoding="utf-8", errors="ignore")
         if not fs_text.startswith("/ ") and "\n/ " not in fs_text:
@@ -153,15 +246,16 @@ def sanitize_build_configs(config_dir: Path, name: str) -> tuple:
     except Exception as e:
         print(f"  [!] Warning: fs_config root check failed: {e}")
 
-    # 2. Sanitize file_contexts: ensure wildcard exists and strip non-ASCII lines
+    # 3. Sanitize file_contexts: ensure wildcard exists and strip non-ASCII lines
     if file_contexts.exists():
         try:
             fc_lines = file_contexts.read_text(encoding="utf-8", errors="ignore").splitlines()
             clean_lines = []
             has_wildcard = any(line.startswith(f"/{name}(/.*)?") for line in fc_lines)
             if not has_wildcard:
-                clean_lines.append(f"/{name}(/.*)? u:object_r:system_file:s0")
-                clean_lines.append(f"/{name} u:object_r:system_file:s0")
+                fallback_ctx = "vendor_file:s0" if any(x in name.lower() for x in ["odm", "vendor"]) else "system_file:s0"
+                clean_lines.append(f"/{name}(/.*)? u:object_r:{fallback_ctx}")
+                clean_lines.append(f"/{name} u:object_r:{fallback_ctx}")
 
             stripped_count = 0
             for line in fc_lines:
@@ -188,15 +282,23 @@ def build_partition_image(
     non_interactive: bool = False
 ) -> bool:
     """Build EXT4 or EROFS image from extracted partition folder."""
-    name = Path(folder_name).name
-    folder_path = TOOL_DIR / name
+    raw_path = Path(folder_name)
+    if raw_path.exists() and raw_path.is_dir():
+        folder_path = raw_path.resolve()
+        name = folder_path.name
+    elif (TOOL_DIR / folder_name).exists() and (TOOL_DIR / folder_name).is_dir():
+        folder_path = (TOOL_DIR / folder_name).resolve()
+        name = Path(folder_name).name
+    else:
+        name = Path(folder_name).name
+        folder_path = TOOL_DIR / name
 
     if not folder_path.exists() or not folder_path.is_dir():
-        print(f"\nError: Folder '{name}' not found in {TOOL_DIR}!")
+        print(f"\nError: Folder '{name}' not found at {folder_path}!")
         return False
 
     config_dir = TOOL_DIR / "config"
-    ok, msg = sanitize_build_configs(config_dir, name)
+    ok, msg = sanitize_build_configs(config_dir, name, folder_path=folder_path)
     if not ok:
         print(f"\nError: {msg}")
         return False
@@ -248,6 +350,16 @@ def build_partition_image(
 
     else:
         print(f"[1/2] Building EROFS filesystem with mkfs.erofs...")
+        fs_options_file = config_dir / f"{name}_fs_options"
+        uuid_arg = None
+        if fs_options_file.exists():
+            text = fs_options_file.read_text(encoding="utf-8", errors="ignore")
+            m = re.search(r"-U\s+([0-9a-fA-F-]+)", text)
+            if not m:
+                m = re.search(r"Filesystem UUID:\s+([0-9a-fA-F-]+)", text)
+            if m:
+                uuid_arg = m.group(1).strip()
+
         mkfs_tool = TOOL_DIR / "bin" / "erofs" / "mkfs.erofs.exe"
         cmd = [
             str(mkfs_tool),
@@ -255,8 +367,10 @@ def build_partition_image(
             "--mount-point=/" + name,
             "--fs-config-file=" + str(fs_config),
             "--file-contexts=" + str(file_contexts),
-            str(img_path), name
         ]
+        if uuid_arg:
+            cmd.extend(["-U", uuid_arg])
+        cmd.extend([str(img_path), str(folder_path)])
         subprocess.run(cmd, check=True, env=ENV)
         mb = img_path.stat().st_size // 1048576
         print(f"\n[+] EROFS image created -> {mb} MB")

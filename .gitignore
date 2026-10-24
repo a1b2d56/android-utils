@@ -1,7 +1,10 @@
-﻿# Byte-compiled / optimized / DLL cache
+# Byte-compiled / optimized / DLL cache
 __pycache__/
 *.py[cod]
 *$py.class
+.pytest_cache/
+.coverage
+htmlcov/
 
 # Raw partition dumps & large disk images
 *.img
@@ -11,29 +14,55 @@ __pycache__/
 *.dat.br
 *.transfer.list
 
+# Generated cryptographic keys & certificates
+*.pem
+*.key
+*.pk8
+*.x509.pem
+
 # Output directories from packing
 pack_output_*/
 
 # Extracted partitions (common Android partition names & scratch folders)
 system/
 system_*/
+system_ext/
+system_ext_*/
+system_dlkm/
+system_dlkm_*/
 vendor/
 vendor_*/
+vendor_dlkm/
+vendor_dlkm_*/
 product/
 product_*/
-my_product/
-my_product_*/
 odm/
 odm_*/
+odm_dlkm/
+odm_dlkm_*/
 cust/
 cust_*/
 mi_ext/
 mi_ext_*/
 oem/
 oem_*/
+boot/
+boot_*/
+init_boot/
+init_boot_*/
+vendor_boot/
+vendor_boot_*/
+recovery/
+recovery_*/
+vbmeta/
+vbmeta_*/
+my_*/
 good/
 good_*/
 extracted_*/
+scratch*/
+test_out*/
+test_extract*/
 
 # Working config files (keep directory structure via .gitkeep)
 config/*
@@ -59,3 +88,4 @@ ENV/
 Thumbs.db
 Desktop.ini
 .DS_Store
+*Zone.Identifier

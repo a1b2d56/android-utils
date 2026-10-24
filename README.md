@@ -1,4 +1,4 @@
-﻿# Android Partition Repack Toolkit
+# Android Partition Repack Toolkit
 
 [![CI & Tests](https://github.com/a1b2d56/android-utils/actions/workflows/ci.yml/badge.svg)](https://github.com/a1b2d56/android-utils/actions/workflows/ci.yml)
 [![Python Version](https://img.shields.io/badge/python-3.8+-blue.svg)](https://www.python.org/)
@@ -36,8 +36,15 @@ failed to find  in canned fs_config
 * **The Cause:** `mkfs.erofs` resolves the filesystem root as `/`. If `fs_config` only defines `my_product 0 0 0755` without an explicit `/ 0 0 0755` entry, packing fails immediately.
 * **Our Fix:** Both `UnpackImage.py` and `BuildImage.py` guarantee the root entry `/ 0 0 0755` is always present.
 
-### 4. Preserved AVB 2.0 Signatures
-* When rebuilding partitions, bootloaders with Verified Boot enabled require hashtree footers. The toolkit automatically dumps existing AVB footers, extracts partition properties and salt, and can re-sign the output image using generated RSA-4096 keys.
+### 4. Preserved AVB 2.0 Signatures & Filesystem UUIDs
+* When rebuilding partitions, bootloaders with Verified Boot enabled require hashtree footers. The toolkit automatically dumps existing AVB footers, extracts partition properties and salt, and can re-sign the output image using generated RSA-4096 keys. Original filesystem UUIDs from `_fs_options` are also preserved during repacking.
+
+### 5. Automatic fs_config & SELinux Synchronization
+```text
+failed to find <path> in canned fs_config
+```
+* **The Cause:** When adding or removing files inside unpacked partition folders, repacking tools fail if new files are missing from the canned `fs_config`.
+* **Our Fix:** `BuildImage.py` automatically synchronizes `fs_config` and `file_contexts` with your disk changes before packing. It assigns appropriate permissions (`0 0 0644` for files, `0 0 0755` for directories/executables, or inherits from sibling files) and prunes stale entries for deleted files. Zero manual configuration required.
 
 ---
 
@@ -82,7 +89,7 @@ This creates:
 Edit, add, or delete files inside the extracted folder (e.g. `my_product/`).
 
 > [!TIP]
-> If you add new files manually, ensure they are listed in `config/{partition}_fs_config` with appropriate permissions (usually `0 0 0644` for files, `0 0 0755` for executables/directories).
+> You do not need to manually edit `fs_config` or `file_contexts` when adding or deleting files. `BuildImage.py` automatically detects added files on disk and assigns proper permissions, while pruning removed files before image generation.
 
 ### 3. Repacking the Image
 

@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 """
 UnpackImage.py - Android Partition Image Unpacker
 Supports EROFS, EXT4, Sparse Images, .dat, and .dat.br with AVB metadata extraction.
@@ -225,7 +225,17 @@ def unpack_image(img_path: Path, non_interactive: bool = False) -> bool:
 
     extract_folder = work_dir / name
     if extract_folder.exists():
-        shutil.rmtree(extract_folder)
+        def _on_rm_error(func, path, exc_info):
+            import stat
+            try:
+                os.chmod(path, stat.S_IWRITE)
+                func(path)
+            except Exception:
+                pass
+        try:
+            shutil.rmtree(extract_folder, onexc=_on_rm_error)
+        except TypeError:
+            shutil.rmtree(extract_folder, onerror=_on_rm_error)
     extract_folder.mkdir(parents=True, exist_ok=True)
 
     config_dir = TOOL_DIR / "config"
@@ -244,7 +254,7 @@ def unpack_image(img_path: Path, non_interactive: bool = False) -> bool:
         erofs_tool = TOOL_DIR / "bin" / "erofs" / "extract.erofs.exe"
         cmd = [
             str(erofs_tool),
-            "-T16", "-x",
+            "-T16", "-x", "-f",
             "-i", str(final_img),
             "-o", str(work_dir)
         ]
@@ -271,8 +281,8 @@ def unpack_image(img_path: Path, non_interactive: bool = False) -> bool:
         # Move configs if generated in root by extract.erofs
         for suffix in ["_fs_config", "_file_contexts", "_fs_options"]:
             src = work_dir / f"config/{name}{suffix}"
-            if src.exists():
-                dest = config_dir / f"{name}{suffix}"
+            dest = config_dir / f"{name}{suffix}"
+            if src.exists() and src.resolve() != dest.resolve():
                 if dest.exists():
                     dest.unlink()
                 shutil.move(str(src), str(dest))
@@ -290,8 +300,8 @@ def unpack_image(img_path: Path, non_interactive: bool = False) -> bool:
 
         for suffix in ["_fs_config", "_file_contexts"]:
             src = work_dir / f"config/{name}{suffix}"
-            if src.exists():
-                dest = config_dir / f"{name}{suffix}"
+            dest = config_dir / f"{name}{suffix}"
+            if src.exists() and src.resolve() != dest.resolve():
                 if dest.exists():
                     dest.unlink()
                 shutil.move(str(src), str(dest))
