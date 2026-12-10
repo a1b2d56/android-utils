@@ -89,3 +89,9 @@ Thumbs.db
 Desktop.ini
 .DS_Store
 *Zone.Identifier
+
+# rp front door: per-machine settings, build records, saved configs, firmware dumps
+rp_settings.json
+_state/
+config_saved/
+firmware/
