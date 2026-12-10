@@ -25,6 +25,7 @@ import subprocess
 from pathlib import Path
 
 TOOL_DIR = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).parent.resolve()
+START_DIR = Path.cwd()  # where the user ran us from, for relative folder paths
 os.chdir(TOOL_DIR)
 
 BIN_DIR = TOOL_DIR / "bin"
@@ -149,93 +150,22 @@ def sanitize_build_configs(config_dir: Path, name: str, folder_path: Path = None
         if candidate.exists() and candidate.is_dir():
             folder_path = candidate
 
-    # 1. Sync fs_config with disk if folder_path exists
+    # 1. Sync fs_config and exact file_contexts lines with disk (see cfgsync.py)
     if folder_path and folder_path.exists() and folder_path.is_dir():
         try:
-            fs_lines = fs_config.read_text(encoding="utf-8", errors="ignore").splitlines()
-            existing_entries = {}
-            header_lines = []
-
-            for line in fs_lines:
-                line_str = line.strip()
-                if not line_str:
-                    continue
-                parts = line_str.split()
-                if not parts:
-                    continue
-                key = parts[0]
-                if key in ["/", name, f"{name}/", f"/{name}", f"/{name}/"]:
-                    if line_str not in header_lines:
-                        header_lines.append(line_str)
-                else:
-                    existing_entries[key] = line_str
-
-            disk_items = {}
-            for p in folder_path.rglob("*"):
-                rel = p.relative_to(folder_path).as_posix()
-                disk_items[rel] = p
-
-            def get_default_perm(rel_path: str, is_dir: bool, disk_p: Path) -> str:
-                if is_dir:
-                    return "0 0 0755"
-                parent_rel = disk_p.parent.relative_to(folder_path).as_posix()
-                if parent_rel != ".":
-                    parent_key = f"{name}/{parent_rel}"
-                    for k, v in existing_entries.items():
-                        if k.startswith(parent_key + "/"):
-                            parts = v.split()
-                            if len(parts) >= 4:
-                                return f"{parts[1]} {parts[2]} {parts[3]}"
-                if "/bin/" in f"/{rel_path}/" or rel_path.startswith("bin/") or rel_path.endswith(".sh"):
-                    return "0 2000 0755"
-                return "0 0 0644"
-
-            updated_entries = {}
-            pruned_count = 0
-            new_count = 0
-
-            for key, line_str in existing_entries.items():
-                rel = key
-                if rel.startswith(f"{name}/"):
-                    rel = rel[len(name) + 1:]
-                elif rel.startswith(f"/{name}/"):
-                    rel = rel[len(name) + 2:]
-                elif rel.startswith("/"):
-                    rel = rel[1:]
-
-                colon_rel = rel.replace(":", "\uf03a")
-                if rel in disk_items or colon_rel in disk_items:
-                    updated_entries[key] = line_str
-                else:
-                    pruned_count += 1
-
-            for rel, disk_p in disk_items.items():
-                key = f"{name}/{rel}"
-                colon_key = key.replace("\uf03a", ":")
-                if key not in updated_entries and colon_key not in updated_entries:
-                    is_dir = disk_p.is_dir()
-                    perm = get_default_perm(rel, is_dir, disk_p)
-                    updated_entries[key] = f"{key} {perm}"
-                    if "\uf03a" in key:
-                        alt_key = key.replace("\uf03a", ":")
-                        updated_entries[alt_key] = f"{alt_key} {perm}"
-                    new_count += 1
-                elif "\uf03a" in key and key not in updated_entries:
-                    perm_str = updated_entries[colon_key].split(maxsplit=1)[1]
-                    updated_entries[key] = f"{key} {perm_str}"
-
-            final_lines = []
-            if not any(h.startswith("/ ") for h in header_lines):
-                final_lines.append("/ 0 0 0755")
-            final_lines.extend(header_lines)
-            for k in sorted(updated_entries.keys()):
-                final_lines.append(updated_entries[k])
-
-            fs_config.write_text("\n".join(final_lines) + "\n", encoding="utf-8")
-            if new_count > 0 or pruned_count > 0:
-                print(f"  [+] Auto-synced fs_config with disk: added {new_count} item(s), pruned {pruned_count} deleted item(s)")
+            if str(TOOL_DIR) not in sys.path:
+                sys.path.insert(0, str(TOOL_DIR))
+            import cfgsync
+            res = cfgsync.plan(config_dir, name, folder_path)
+            if res["new"] or res["stale"]:
+                cfgsync.apply(res, config_dir, name, tag="BuildImage auto-sync")
+                print(f"  [+] Auto-synced config with disk: added {len(res['new'])} item(s), "
+                      f"pruned {len(res['stale'])} deleted item(s)")
+                for key, kind, uid, gid, mode, label, how, check in res["new"]:
+                    if check:
+                        print(f"  [!] Check {key}: guessed {uid}:{gid} {mode} {label} ({how})")
         except Exception as e:
-            print(f"  [!] Warning: fs_config sync failed: {e}")
+            print(f"  [!] Warning: config sync failed: {e}")
 
     # 2. Guarantee root '/' entry in fs_config
     try:
@@ -431,7 +361,10 @@ def main():
         return
 
     name = Path(folder).name
-    if not (TOOL_DIR / name).exists():
+    given = Path(folder) if Path(folder).is_absolute() else START_DIR / folder
+    if given.is_dir():
+        name = str(given.resolve())  # a full path to a port folder works too
+    elif not (TOOL_DIR / name).exists():
         print(f"\nError: Folder '{name}' not found in {TOOL_DIR}!")
         return
 

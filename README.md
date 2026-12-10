@@ -7,6 +7,8 @@
 
 A fast, battle-tested Android partition unpacker and repacker designed for modern Android 10 – 15+ ROMs (ColorOS, OxygenOS, HyperOS, OneUI, Pixel, LineageOS, etc.). Supports **EROFS** and **EXT4** with zero-configuration handling of SELinux contexts, permissions, and AVB 2.0 signatures.
 
+> **New here?** Double-click `rp.bat` (or run `.\rp help`). See [RP_GUIDE.md](RP_GUIDE.md) for the everyday routine: status, build, check, and taking apps out of firmware zips.
+
 ---
 
 ## Why This Tool Exists
